@@ -1,0 +1,5 @@
+# Test results — monitor-lizard-bd (factory run #684, 2026-12-19)
+
+- Unit: `node tests/run-tests.js` — **63/63 passed** (facts/species/places/quiz shape and bilingual+sourced checks, national NT/NT/VU vs global LC/EN/LC statuses, size ranges, search EN/BN/scientific, status + favourites filters, favourite toggle, ID ranking for all three species, size classes, date + sighting + species + import validation, Bengali digits).
+- Smoke: `node tests/smoke.mjs` — **40/40 passed** (20 @1280px + 20 @390px, headless Chromium via raw CDP, `file://`): title, 6 tabs, 7 fact cards + safety note (15 minutes), no horizontal overflow, 3 species, national+global status labels, রামগদি search = 1, global-Endangered filter = 1, favourites = 1, ID helper ranks yellow monitor first, size check, 8 places/threats, Sundarbans search = 1, empty-place sighting rejected, sighting added with species, 32 quiz options, quiz 8/8, বাংলা toggle persisted, 0 page errors, 0 http(s) network requests.
+- Repairs: none needed — both suites passed on the first run.

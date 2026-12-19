@@ -1,0 +1,70 @@
+import {spawn} from "node:child_process";import fs from "node:fs";import os from "node:os";import path from "node:path";
+const shell=fs.readdirSync(path.join(os.homedir(),".cache/ms-playwright")).find(d=>d.startsWith("chromium_headless_shell"));
+const bin=path.join(os.homedir(),".cache/ms-playwright",shell,"chrome-linux","headless_shell");
+const url="file://"+path.resolve("index.html");
+let pass=0,fail=0;const check=(name,ok)=>{ok?pass++:fail++;console.log(ok?"ok":"FAIL",name);};
+for(const width of [1280,390]){
+ const port=9900+width%40;
+ const chrome=spawn(bin,["--headless","--no-sandbox","--disable-gpu",`--remote-debugging-port=${port}`,"about:blank"],{stdio:"ignore"});
+ try{
+  let targets;for(let i=0;i<50;i++){try{targets=await(await fetch(`http://127.0.0.1:${port}/json`)).json();break;}catch{await new Promise(r=>setTimeout(r,200));}}
+  const ws=new WebSocket(targets[0].webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
+  let id=0;const pending=new Map();const errors=[];const net=[];
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id&&pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id);}
+   if(m.method==="Runtime.exceptionThrown")errors.push(m.params.exceptionDetails.text);
+   if(m.method==="Network.requestWillBeSent"&&/^https?:/.test(m.params.request.url))net.push(m.params.request.url);};
+  const send=(method,params={})=>new Promise(res=>{const i=++id;pending.set(i,res);ws.send(JSON.stringify({id:i,method,params}));});
+  await send("Runtime.enable");await send("Network.enable");await send("Page.enable");
+  await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width<500});
+  await send("Page.navigate",{url});await new Promise(r=>setTimeout(r,800));
+  const ev=async expr=>{const r=await send("Runtime.evaluate",{expression:expr,returnByValue:true});return r.result?.result?.value;};
+  await ev(`localStorage.clear();location.reload()`);await new Promise(r=>setTimeout(r,600));
+  check(`${width} title`,await ev(`document.title.includes("Monitor Lizard BD")`));
+  check(`${width} 6 tabs`,await ev(`document.querySelectorAll("#tabs button").length===6`));
+  check(`${width} 7 fact cards + safety`,await ev(`document.querySelectorAll("#main .fact").length===7&&document.querySelector(".safety").textContent.includes("15 minutes")`));
+  check(`${width} no overflow`,await ev(`document.documentElement.scrollWidth<=${width}+1`));
+  await ev(`document.querySelectorAll("#tabs button")[1].click()`);
+  check(`${width} species 3`,await ev(`document.querySelectorAll("#list .card").length===3&&document.body.textContent.includes("Varanus salvator")`));
+  check(`${width} national+global labels`,await ev(`document.body.textContent.includes("Bangladesh (2015)")&&document.body.textContent.includes("Global IUCN")&&document.body.textContent.includes("Endangered (EN)")`));
+  await ev(`document.getElementById("q").value="রামগদি";document.getElementById("q").dispatchEvent(new Event("input"))`);
+  check(`${width} search ramgodi=1`,await ev(`document.querySelectorAll("#list .card").length===1`));
+  await ev(`document.getElementById("q").value="";document.getElementById("q").dispatchEvent(new Event("input"));
+    document.querySelector('[data-k="en"]').click()`);
+  check(`${width} filter global EN=1`,await ev(`document.querySelectorAll("#list .card").length===1&&document.body.textContent.includes("Yellow monitor")`));
+  await ev(`document.querySelector('[data-k="all"]').click();
+    document.querySelector('[data-fav="yellow"]').click();
+    document.querySelector('[data-k="fav"]').click()`);
+  check(`${width} favourites=1`,await ev(`document.querySelectorAll("#list .card").length===1`));
+  await ev(`document.querySelectorAll("#tabs button")[2].click();
+    document.querySelector('[data-clue="size"] [data-v="small"]').click();
+    document.querySelector('[data-clue="colour"] [data-v="yellowish"]').click();
+    document.querySelector('[data-clue="habitat"] [data-v="marsh"]').click();
+    document.querySelector('[data-clue="water"] [data-v="semiaquatic"]').click()`);
+  check(`${width} id yellow first`,await ev(`document.querySelector("#rank li").textContent.includes("Yellow monitor")`));
+  check(`${width} size small`,await ev(`document.getElementById("sizeOut").textContent.includes("yellow-monitor sized")`));
+  await ev(`document.querySelectorAll("#tabs button")[3].click()`);
+  check(`${width} 8 places/threats`,await ev(`document.querySelectorAll("#list .card").length===8`));
+  await ev(`document.getElementById("q").value="sundarbans";document.getElementById("q").dispatchEvent(new Event("input"))`);
+  check(`${width} place search=1`,await ev(`document.querySelectorAll("#list .card").length===1`));
+  await ev(`document.querySelectorAll("#tabs button")[4].click();
+    document.querySelector('input[name="date"]').value="2026-12-01";
+    document.querySelector('#f button[type="submit"]').click()`);
+  check(`${width} empty place rejected`,await ev(`document.getElementById("err").textContent.length>0`));
+  await ev(`document.querySelector('input[name="place"]').value="Haor general area";
+    document.querySelector('select[name="species"]').value="yellow";
+    document.querySelector('input[name="count"]').value="2";
+    document.querySelector('#f button[type="submit"]').click()`);
+  check(`${width} log added`,await ev(`document.body.textContent.includes("Haor general area")&&document.body.textContent.includes("Yellow monitor")`));
+  await ev(`document.querySelectorAll("#tabs button")[5].click()`);
+  check(`${width} quiz options 32`,await ev(`document.querySelectorAll("input[type=radio]").length===32`));
+  await ev(`MonitorCore.QUIZ.forEach((q,i)=>document.querySelector('input[name="q'+i+'"][value="'+q.ans+'"]').click());
+    document.querySelector('#qf button[type="submit"]').click()`);
+  check(`${width} quiz 8/8`,await ev(`document.getElementById("out").textContent.includes("8 / 8")`));
+  await ev(`document.getElementById("lang").click()`);
+  check(`${width} BN toggle`,await ev(`document.body.textContent.includes("গুইসাপ")&&localStorage.getItem("monitorbd-lang")==="bn"`));
+  check(`${width} 0 page errors`,errors.length===0);
+  check(`${width} 0 network`,net.length===0);
+  ws.close();
+ }finally{chrome.kill();}
+}
+console.log(`\n${pass}/${pass+fail} passed`);process.exit(fail?1:0);
